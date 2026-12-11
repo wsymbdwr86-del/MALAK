@@ -18,7 +18,7 @@ TOKEN = (os.getenv(
     "9064536293:AAGn7ohqhV-nCF2uFLKrhq9olUsAx-PC6VQ"
 ) or "").strip()
 OWNER_ID = 7110803688
-WEBAPP_URL = (os.getenv("WEBAPP_URL", "https://5xbslijl61.apps.bot-hosting.cloud/wheel") or "").strip()
+WEBAPP_URL = (os.getenv("WEBAPP_URL", "https://6uboibs8up.apps.bot-hosting.cloud/wheel") or "").strip()
 
 WITHDRAW_CHANNEL = "@dhhdhdhshhshc"
 BALANCE_CHANNEL = "@dhbsbsbsjsjj"
