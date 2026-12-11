@@ -25,7 +25,7 @@ WEBAPP_URL = (
 
 WITHDRAW_CHANNEL = "@dhhdhdhshhshc"
 BALANCE_CHANNEL = "@dhbsbsbsjsjj"
-SUPPORT_GROUP_ID = int(os.getenv("SUPPORT_GROUP_ID", "5741417341"))
+SUPPORT_GROUP_ID = int(os.getenv("SUPPORT_GROUP_ID", "-1005741417341"))
 
 if not TOKEN or TOKEN == "YOUR_BOT_TOKEN_HERE":
   raise RuntimeError("ضع توكن البوت الصحيح في TOKEN أولاً.")
