@@ -22,7 +22,7 @@ WEBAPP_URL = (os.getenv("WEBAPP_URL", "https://6uboibs8up.apps.bot-hosting.cloud
 
 WITHDRAW_CHANNEL = "@dhhdhdhshhshc"
 BALANCE_CHANNEL = "@dhbsbsbsjsjj"
-SUPPORT_CHANNEL = "@dbshhshshzj"
+SUPPORT_CHANNEL = "@+6hgmeL_V9LI5ZDc0"
 
 if not TOKEN or TOKEN == "YOUR_BOT_TOKEN_HERE":
     raise RuntimeError("ضع توكن البوت الصحيح في TOKEN أولاً.")
