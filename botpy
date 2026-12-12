@@ -25,7 +25,7 @@ WEBAPP_URL = (
 
 WITHDRAW_CHANNEL = "@sghzhejhdh"
 BALANCE_CHANNEL = "@dggdfdjgf"
-SUPPORT_GROUP_ID = int(os.getenv("SUPPORT_GROUP_ID", "-1005741417341"))
+SUPPORT_GROUP_ID = int(os.getenv("SUPPORT_GROUP_ID", "-1005838354551"))
 
 DEFAULT_WELCOME_MSG = (
     "🎉 أهلاً بك في البوت التفاعلي!\n\nاختر الخدمة المطلوبة من القائمة أدناه"
