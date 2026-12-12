@@ -89,7 +89,7 @@ DEFAULT_BUTTON_CONFIGS = {
     },
 }
 
-# مفاتيح الدول المعروفة (الأطول أولاً لضمان مطابقة دقيقة مثل +1242 قبل +1)
+# مفاتيح الدول المعروفة (الأطول أولاً لضمان مطابقة دقيقة)
 COUNTRY_CODES = {
     "+972": "فلسطين / إسرائيل",
     "+971": "الإمارات",
@@ -351,6 +351,18 @@ with db_lock:
       "INSERT OR IGNORE INTO settings (name, value) VALUES (?, ?)",
       ("phone_verify_enabled", "0"),
   )
+  cursor.execute(
+      "INSERT OR IGNORE INTO settings (name, value) VALUES (?, ?)",
+      ("alert_entry_enabled", "1"),
+  )
+  cursor.execute(
+      "INSERT OR IGNORE INTO settings (name, value) VALUES (?, ?)",
+      ("alert_verify_enabled", "1"),
+  )
+  cursor.execute(
+      "INSERT OR IGNORE INTO settings (name, value) VALUES (?, ?)",
+      ("alert_ban_enabled", "1"),
+  )
   db.commit()
 
 states = {}
@@ -472,6 +484,119 @@ def save_setting(name, value):
         (name, str(value)),
     )
     db.commit()
+
+
+def is_alert_enabled(alert_key):
+  return get_setting(alert_key) == "1"
+
+
+def send_admin_alert(text):
+  try:
+    bot.send_message(OWNER_ID, text)
+  except Exception as e:
+    print(f"Error sending alert to owner: {e}")
+
+
+def notify_entry_alert(uid, username="", inviter=None):
+  if not is_alert_enabled("alert_entry_enabled"):
+    return
+  uname = f"@{username}" if username else "لا يوجد"
+  inv_txt = f"\n👥 عبر إحالة: {inviter}" if inviter else ""
+  send_admin_alert(
+      f"🔔 تنبيه دخول مستخدم جديد:\n\n👤 اليوزر: {uname}\n🆔 ID: {uid}{inv_txt}"
+  )
+
+
+def notify_verify_alert(uid, username="", phone=""):
+  if not is_alert_enabled("alert_verify_enabled"):
+    return
+  uname = f"@{username}" if username else "لا يوجد"
+  send_admin_alert(
+      "📱 تنبيه تحقق من رقم الهاتف:\n\n"
+      f"👤 اليوزر: {uname}\n🆔 ID: {uid}\n📞 الرقم: {phone}"
+  )
+
+
+def notify_ban_alert(uid, username="", reason=""):
+  if not is_alert_enabled("alert_ban_enabled"):
+    return
+  uname = f"@{username}" if username else "لا يوجد"
+  reason_txt = f"\n📝 السبب: {reason}" if reason else ""
+  send_admin_alert(
+      f"🚫 تنبيه حظر مستخدم:\n\n👤 اليوزر: {uname}\n🆔 ID: {uid}{reason_txt}"
+  )
+
+
+def set_user_ban_status(target_uid, banned_flag, reason=""):
+  banned_val = 1 if banned_flag else 0
+  with db_lock:
+    cursor.execute(
+        "UPDATE users SET banned=? WHERE user_id=?", (banned_val, target_uid)
+    )
+    db.commit()
+    cursor.execute(
+        "SELECT username FROM users WHERE user_id=?", (target_uid,)
+    )
+    row = cursor.fetchone()
+  uname = row[0] if (row and row[0]) else ""
+  if banned_val == 1:
+    notify_ban_alert(target_uid, uname, reason or "حظر إداري")
+
+
+def build_user_management_card(target_uid):
+  user = get_user(target_uid)
+  if not user:
+    return None, None
+  u_id = user[0]
+  u_name = f"@{user[1]}" if user[1] else "لا يوجد"
+  u_bal = user[2]
+  u_refs = user[3]
+  u_spins = user[4]
+  u_banned = int(user[5] or 0) == 1
+  u_phone = user[7] if len(user) > 7 and user[7] else "غير مسجل"
+  u_verified = int(user[8] or 0) == 1 if len(user) > 8 else False
+
+  ban_status_txt = "🚫 محظور" if u_banned else "✅ غير محظور"
+  verify_status_txt = (
+      "✅ نعم (متحقق)" if u_verified else "❌ لا (غير متحقق)"
+  )
+
+  info_text = (
+      "👤 معلومات المستخدم:\n\n"
+      f"🆔 المعرف (ID): {u_id}\n"
+      f"👤 اليوزر: {u_name}\n"
+      f"💰 الرصيد: {u_bal} نقطة\n"
+      f"👥 الإحالات: {u_refs}\n"
+      f"🎡 لفات العجلة: {u_spins}\n"
+      f"📞 رقم الهاتف: {u_phone}\n"
+      f"📲 متحقق من البوت: {verify_status_txt}\n"
+      f"🛡️ حالة الحساب: {ban_status_txt}"
+  )
+
+  kb = types.InlineKeyboardMarkup(row_width=1)
+  if u_banned:
+    kb.add(
+        types.InlineKeyboardButton(
+            "🔓 فك الحظر عن المستخدم",
+            callback_data=f"usr_unban_{u_id}",
+        )
+    )
+  else:
+    kb.add(
+        types.InlineKeyboardButton(
+            "🚫 حظر المستخدم", callback_data=f"usr_ban_{u_id}"
+        )
+    )
+  kb.add(
+      types.InlineKeyboardButton(
+          "🔄 تحديث المعلومات", callback_data=f"usr_refresh_{u_id}"
+      ),
+      types.InlineKeyboardButton(
+          "🔍 بحث عن مستخدم آخر", callback_data="adm_manage_users"
+      ),
+      types.InlineKeyboardButton("↩️ لوحة الإدارة", callback_data="adm_panel"),
+  )
+  return info_text, kb
 
 
 def get_welcome_message():
@@ -895,6 +1020,7 @@ def ensure_user_exists(uid, username=""):
         (uid, username or ""),
     )
     db.commit()
+  notify_entry_alert(uid, username or "", None)
   return get_user(uid)
 
 
@@ -1530,6 +1656,21 @@ def admin_menu_markup():
       if is_phone_verify_enabled()
       else "📱 تحقق الهاتف: متوقف 🛑"
   )
+  entry_alert_label = (
+      "🔔 تنبيه الدخول: مفعّل ✅"
+      if is_alert_enabled("alert_entry_enabled")
+      else "🔔 تنبيه الدخول: متوقف 🛑"
+  )
+  verify_alert_label = (
+      "📲 تنبيه التحقق: مفعّل ✅"
+      if is_alert_enabled("alert_verify_enabled")
+      else "📲 تنبيه التحقق: متوقف 🛑"
+  )
+  ban_alert_label = (
+      "🚫 تنبيه حظر البوت: مفعّل ✅"
+      if is_alert_enabled("alert_ban_enabled")
+      else "🚫 تنبيه حظر البوت: متوقف 🛑"
+  )
   kb = types.InlineKeyboardMarkup(row_width=2)
   kb.add(
       types.InlineKeyboardButton("📊 إحصائيات البوت", callback_data="adm_stats"),
@@ -1601,8 +1742,19 @@ def admin_menu_markup():
   )
   kb.add(
       types.InlineKeyboardButton(
+          entry_alert_label, callback_data="adm_alert_entry"
+      ),
+      types.InlineKeyboardButton(
+          verify_alert_label, callback_data="adm_alert_verify"
+      ),
+  )
+  kb.add(
+      types.InlineKeyboardButton(
+          ban_alert_label, callback_data="adm_alert_ban"
+      ),
+      types.InlineKeyboardButton(
           "📢 إرسال وإدارة الإعلانات", callback_data="adm_broadcast"
-      )
+      ),
   )
   kb.add(
       types.InlineKeyboardButton(
@@ -1781,6 +1933,8 @@ def register_user(message, inviter=None):
       )
     db.commit()
 
+  notify_entry_alert(uid, username, valid_inviter)
+
   if valid_inviter:
     invited_label = (
         f"@{username}"
@@ -1845,11 +1999,12 @@ def handle_contact(message):
   if check_maintenance_message(message):
     return
   uid = message.from_user.id
+  uname = message.from_user.username or ""
   contact = message.contact
   if not contact:
     return
 
-  ensure_user_exists(uid, message.from_user.username or "")
+  ensure_user_exists(uid, uname)
 
   if contact.user_id and contact.user_id != uid:
     bot.send_message(
@@ -1889,6 +2044,7 @@ def handle_contact(message):
     db.commit()
 
   if is_blocked:
+    notify_ban_alert(uid, uname, ban_reason)
     bot.send_message(
         message.chat.id,
         f"🚫 تم حظر حسابك تلقائياً بسبب: {ban_reason}.",
@@ -1896,6 +2052,7 @@ def handle_contact(message):
     )
     return
 
+  notify_verify_alert(uid, uname, clean_phone)
   bot.send_message(
       message.chat.id,
       f"✅ تم التحقق من رقم هاتفك بنجاح ({clean_phone})!",
@@ -1906,7 +2063,7 @@ def handle_contact(message):
   bot.send_message(
       uid,
       get_welcome_message(),
-      reply_markup=main_menu_markup(uid, message.from_user.username or ""),
+      reply_markup=main_menu_markup(uid, uname),
   )
 
 
@@ -1986,6 +2143,114 @@ def handle_callbacks(call):
     return
 
   data = call.data or ""
+
+  if data in ("adm_alert_entry", "adm_alert_verify", "adm_alert_ban"):
+    if not is_admin(uid):
+      bot.answer_callback_query(call.id, "⛔ للمشرفين فقط", show_alert=True)
+      return
+    key_map = {
+        "adm_alert_entry": ("alert_entry_enabled", "تنبيه الدخول"),
+        "adm_alert_verify": ("alert_verify_enabled", "تنبيه التحقق"),
+        "adm_alert_ban": ("alert_ban_enabled", "تنبيه حظر البوت"),
+    }
+    setting_key, label_ar = key_map[data]
+    new_val = "0" if is_alert_enabled(setting_key) else "1"
+    save_setting(setting_key, new_val)
+    state_ar = "تفعيل ✅" if new_val == "1" else "إيقاف 🛑"
+    bot.answer_callback_query(
+        call.id, f"تم {state_ar} {label_ar}.", show_alert=True
+    )
+    if call.message and call.message.chat:
+      try:
+        bot.edit_message_reply_markup(
+            call.message.chat.id,
+            call.message.message_id,
+            reply_markup=admin_menu_markup(),
+        )
+      except Exception:
+        pass
+    return
+
+  if data == "adm_manage_users":
+    if not is_admin(uid):
+      bot.answer_callback_query(call.id, "⛔ للمشرفين فقط", show_alert=True)
+      return
+    states[uid] = "admin_search_user"
+    bot.answer_callback_query(call.id)
+    bot.send_message(
+        chat_id,
+        "👥 أرسل الآن آيدي المستخدم (ID) لعرض معلوماته وإدارة حظره:",
+    )
+    return
+
+  if data.startswith("usr_ban_"):
+    if not is_admin(uid):
+      bot.answer_callback_query(call.id, "⛔ للمشرفين فقط", show_alert=True)
+      return
+    target_id_str = data.replace("usr_ban_", "")
+    if target_id_str.isdigit():
+      t_id = int(target_id_str)
+      set_user_ban_status(t_id, True, "حظر من إدارة المستخدمين")
+      bot.answer_callback_query(
+          call.id, f"🚫 تم حظر المستخدم ({t_id}).", show_alert=True
+      )
+      card_text, kb = build_user_management_card(t_id)
+      if card_text and call.message and call.message.chat:
+        try:
+          bot.edit_message_text(
+              card_text,
+              call.message.chat.id,
+              call.message.message_id,
+              reply_markup=kb,
+          )
+        except Exception:
+          pass
+    return
+
+  if data.startswith("usr_unban_"):
+    if not is_admin(uid):
+      bot.answer_callback_query(call.id, "⛔ للمشرفين فقط", show_alert=True)
+      return
+    target_id_str = data.replace("usr_unban_", "")
+    if target_id_str.isdigit():
+      t_id = int(target_id_str)
+      set_user_ban_status(t_id, False)
+      bot.answer_callback_query(
+          call.id, f"🔓 تم فك الحظر عن المستخدم ({t_id}).", show_alert=True
+      )
+      card_text, kb = build_user_management_card(t_id)
+      if card_text and call.message and call.message.chat:
+        try:
+          bot.edit_message_text(
+              card_text,
+              call.message.chat.id,
+              call.message.message_id,
+              reply_markup=kb,
+          )
+        except Exception:
+          pass
+    return
+
+  if data.startswith("usr_refresh_"):
+    if not is_admin(uid):
+      bot.answer_callback_query(call.id, "⛔ للمشرفين فقط", show_alert=True)
+      return
+    target_id_str = data.replace("usr_refresh_", "")
+    if target_id_str.isdigit():
+      t_id = int(target_id_str)
+      card_text, kb = build_user_management_card(t_id)
+      bot.answer_callback_query(call.id, "🔄 تم تحديث البيانات.")
+      if card_text and call.message and call.message.chat:
+        try:
+          bot.edit_message_text(
+              card_text,
+              call.message.chat.id,
+              call.message.message_id,
+              reply_markup=kb,
+          )
+        except Exception:
+          pass
+    return
 
   if data == "adm_phone_verify":
     if not is_admin(uid):
@@ -2791,12 +3056,6 @@ def handle_callbacks(call):
         chat_id, "💸 أرسل المعرف والكمية للخصم (مثال: 123456789 20):"
     )
 
-  elif data == "adm_manage_users":
-    if not is_admin(uid):
-      return
-    bot.answer_callback_query(call.id)
-    bot.send_message(chat_id, "👥 إدارة المستخدمين.")
-
   elif data == "adm_broadcast":
     if not is_admin(uid):
       return
@@ -3092,7 +3351,9 @@ def handle_text(message):
     temp_gift_data.pop(uid, None)
     temp_ref_data.pop(uid, None)
     temp_method_data.pop(uid, None)
-    bot.reply_to(message, "تم إلغاء العملية.", reply_markup=types.ReplyKeyboardRemove())
+    bot.reply_to(
+        message, "تم إلغاء العملية.", reply_markup=types.ReplyKeyboardRemove()
+    )
     return
 
   if check_maintenance_message(message):
@@ -3102,6 +3363,24 @@ def handle_text(message):
     return
 
   state = states.get(uid)
+
+  if state == "admin_search_user":
+    if not is_admin(uid):
+      states.pop(uid, None)
+      return
+    if not text.lstrip("-").isdigit():
+      bot.reply_to(message, "❌ يرجى إرسال آيدي مستخدم رقمي صحيح (أرقام فقط):")
+      return
+    target_id = int(text)
+    card_text, kb = build_user_management_card(target_id)
+    if not card_text:
+      bot.reply_to(
+          message, f"❌ لم يتم العثور على مستخدم بالآيدي ({target_id})."
+      )
+      return
+    states.pop(uid, None)
+    bot.send_message(message.chat.id, card_text, reply_markup=kb)
+    return
 
   if state == "admin_ph_add_allowed":
     if not is_admin(uid):
