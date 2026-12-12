@@ -27,6 +27,137 @@ WITHDRAW_CHANNEL = "@dhhdhdhshhshc"
 BALANCE_CHANNEL = "@dhbsbsbsjsjj"
 SUPPORT_GROUP_ID = int(os.getenv("SUPPORT_GROUP_ID", "-1005741417341"))
 
+DEFAULT_WELCOME_MSG = (
+    "🎉 أهلاً بك في البوت التفاعلي!\n\nاختر الخدمة المطلوبة من القائمة أدناه"
+    " 👇"
+)
+
+DEFAULT_BUTTON_CONFIGS = {
+    "wheel": {
+        "label": "🎡 عجلة الحظ",
+        "text": "عجلة الحظ",
+        "style": "primary",
+        "icon_id": "",
+    },
+    "balance": {
+        "label": "💰 رصيدي",
+        "text": "رصيدي",
+        "style": "success",
+        "icon_id": "",
+    },
+    "ref": {
+        "label": "👥 رابط الإحالة",
+        "text": "رابط الإحالة",
+        "style": "default",
+        "icon_id": "",
+    },
+    "withdraw": {
+        "label": "💸 سحب الرصيد",
+        "text": "سحب الرصيد",
+        "style": "success",
+        "icon_id": "",
+    },
+    "gift": {
+        "label": "🎁 أكواد الهدايا",
+        "text": "أكواد الهدايا",
+        "style": "default",
+        "icon_id": "",
+    },
+    "daily": {
+        "label": "🎯 المكافأة اليومية",
+        "text": "المكافأة اليومية",
+        "style": "primary",
+        "icon_id": "",
+    },
+    "my_info": {
+        "label": "ℹ️ معلوماتي",
+        "text": "معلوماتي",
+        "style": "default",
+        "icon_id": "",
+    },
+    "leaderboard": {
+        "label": "🏆 المتصدرين",
+        "text": "المتصدرين",
+        "style": "default",
+        "icon_id": "",
+    },
+    "support": {
+        "label": "📞 تواصل مع الدعم الفني",
+        "text": "تواصل مع الدعم الفني",
+        "style": "default",
+        "icon_id": "",
+    },
+}
+
+# مفاتيح الدول المعروفة (الأطول أولاً لضمان مطابقة دقيقة مثل +1242 قبل +1)
+COUNTRY_CODES = {
+    "+972": "فلسطين / إسرائيل",
+    "+971": "الإمارات",
+    "+970": "فلسطين",
+    "+968": "عُمان",
+    "+967": "اليمن",
+    "+966": "السعودية",
+    "+965": "الكويت",
+    "+964": "العراق",
+    "+963": "سوريا",
+    "+962": "الأردن",
+    "+961": "لبنان",
+    "+880": "بنغلاديش",
+    "+263": "زيمبابوي",
+    "+258": "موزمبيق",
+    "+256": "أوغندا",
+    "+255": "تنزانيا",
+    "+254": "كينيا",
+    "+251": "إثيوبيا",
+    "+249": "السودان",
+    "+234": "نيجيريا",
+    "+218": "ليبيا",
+    "+216": "تونس",
+    "+213": "الجزائر",
+    "+212": "المغرب",
+    "+98": "إيران",
+    "+95": "ميانمار",
+    "+94": "سريلانكا",
+    "+93": "أفغانستان",
+    "+92": "باكستان",
+    "+91": "الهند",
+    "+90": "تركيا",
+    "+86": "الصين",
+    "+84": "فيتنام",
+    "+82": "كوريا الجنوبية",
+    "+81": "اليابان",
+    "+66": "تايلاند",
+    "+63": "الفلبين",
+    "+62": "إندونيسيا",
+    "+60": "ماليزيا",
+    "+58": "فنزويلا",
+    "+57": "كولومبيا",
+    "+55": "البرازيل",
+    "+54": "الأرجنتين",
+    "+53": "كوبا",
+    "+52": "المكسيك",
+    "+49": "ألمانيا",
+    "+48": "بولندا",
+    "+46": "السويد",
+    "+45": "الدنمارك",
+    "+44": "بريطانيا",
+    "+43": "النمسا",
+    "+41": "سويسرا",
+    "+40": "رومانيا",
+    "+39": "إيطاليا",
+    "+380": "أوكرانيا",
+    "+34": "إسبانيا",
+    "+33": "فرنسا",
+    "+32": "بلجيكا",
+    "+31": "هولندا",
+    "+30": "اليونان",
+    "+27": "جنوب أفريقيا",
+    "+20": "مصر",
+    "+7": "روسيا / كازاخستان",
+    "+1": "الولايات المتحدة / كندا",
+}
+SORTED_DIAL_CODES = sorted(COUNTRY_CODES.keys(), key=len, reverse=True)
+
 if not TOKEN or TOKEN == "YOUR_BOT_TOKEN_HERE":
   raise RuntimeError("ضع توكن البوت الصحيح في TOKEN أولاً.")
 
@@ -51,9 +182,20 @@ with db_lock:
         referrals INTEGER DEFAULT 0,
         spins INTEGER DEFAULT 0,
         banned INTEGER DEFAULT 0,
-        invited_by INTEGER
+        invited_by INTEGER,
+        phone TEXT,
+        phone_verified INTEGER DEFAULT 0
     )
     """)
+
+  cursor.execute("PRAGMA table_info(users)")
+  user_cols = [c[1] for c in cursor.fetchall()]
+  if "phone" not in user_cols:
+    cursor.execute("ALTER TABLE users ADD COLUMN phone TEXT")
+  if "phone_verified" not in user_cols:
+    cursor.execute(
+        "ALTER TABLE users ADD COLUMN phone_verified INTEGER DEFAULT 0"
+    )
 
   cursor.execute("""
     CREATE TABLE IF NOT EXISTS admins (
@@ -66,6 +208,18 @@ with db_lock:
     CREATE TABLE IF NOT EXISTS force_channels (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         channel TEXT UNIQUE
+    )
+    """)
+
+  cursor.execute("""
+    CREATE TABLE IF NOT EXISTS allowed_countries (
+        dial_code TEXT PRIMARY KEY
+    )
+    """)
+
+  cursor.execute("""
+    CREATE TABLE IF NOT EXISTS blocked_countries (
+        dial_code TEXT PRIMARY KEY
     )
     """)
 
@@ -185,6 +339,18 @@ with db_lock:
       "INSERT OR IGNORE INTO settings (name, value) VALUES (?, ?)",
       ("maintenance_mode", "0"),
   )
+  cursor.execute(
+      "INSERT OR IGNORE INTO settings (name, value) VALUES (?, ?)",
+      ("welcome_message", DEFAULT_WELCOME_MSG),
+  )
+  cursor.execute(
+      "INSERT OR IGNORE INTO settings (name, value) VALUES (?, ?)",
+      ("custom_buttons_json", "{}"),
+  )
+  cursor.execute(
+      "INSERT OR IGNORE INTO settings (name, value) VALUES (?, ?)",
+      ("phone_verify_enabled", "0"),
+  )
   db.commit()
 
 states = {}
@@ -253,6 +419,45 @@ def is_owner(user_id):
   return user_id == OWNER_ID
 
 
+def get_removable_admins():
+  with db_lock:
+    cursor.execute(
+        "SELECT user_id, role FROM admins WHERE user_id != ? ORDER BY user_id"
+        " ASC",
+        (OWNER_ID,),
+    )
+    return cursor.fetchall()
+
+
+def build_del_admins_view():
+  admins_list = get_removable_admins()
+  if not admins_list:
+    kb = types.InlineKeyboardMarkup(row_width=1)
+    kb.add(
+        types.InlineKeyboardButton(
+            "👮‍♂️ إضافة أدمن", callback_data="adm_add_admin"
+        ),
+        types.InlineKeyboardButton(
+            "↩️ لوحة الإدارة", callback_data="adm_panel"
+        ),
+    )
+    return "📭 لا يوجد أدمنية مضافون حالياً يمكن حذفهم.", kb
+
+  text = "🗑️ قائمة الأدمنية الحاليين (اضغط لحذف أي أدمن):\n\n"
+  kb = types.InlineKeyboardMarkup(row_width=1)
+  for idx, (adm_id, adm_role) in enumerate(admins_list, 1):
+    text += f"{idx}. 👮‍♂️ ID: {adm_id} ({adm_role})\n"
+    kb.add(
+        types.InlineKeyboardButton(
+            f"❌ حذف الأدمن ({adm_id})", callback_data=f"adm_rem_{adm_id}"
+        )
+    )
+  kb.add(
+      types.InlineKeyboardButton("↩️ لوحة الإدارة", callback_data="adm_panel")
+  )
+  return text, kb
+
+
 def get_setting(name):
   with db_lock:
     cursor.execute("SELECT value FROM settings WHERE name=?", (name,))
@@ -267,6 +472,361 @@ def save_setting(name, value):
         (name, str(value)),
     )
     db.commit()
+
+
+def get_welcome_message():
+  with db_lock:
+    cursor.execute(
+        "SELECT value FROM settings WHERE name='welcome_message'"
+    )
+    row = cursor.fetchone()
+  if row and row[0]:
+    return row[0]
+  return DEFAULT_WELCOME_MSG
+
+
+def get_custom_buttons_map():
+  raw = get_setting("custom_buttons_json")
+  try:
+    parsed = json.loads(raw or "{}")
+    return parsed if isinstance(parsed, dict) else {}
+  except Exception:
+    return {}
+
+
+def save_custom_buttons_map(data_map):
+  save_setting("custom_buttons_json", json.dumps(data_map, ensure_ascii=False))
+
+
+def get_button_config(btn_key):
+  base = DEFAULT_BUTTON_CONFIGS.get(
+      btn_key,
+      {"label": btn_key, "text": btn_key, "style": "default", "icon_id": ""},
+  )
+  saved = get_custom_buttons_map().get(btn_key) or {}
+  text_val = str(saved.get("text") or base["text"]).strip()
+  style_val = str(saved.get("style") or base["style"]).strip().lower()
+  if style_val not in ("default", "primary", "success", "danger"):
+    style_val = "default"
+  icon_val = str(saved.get("icon_id") or base["icon_id"]).strip()
+  return {
+      "label": base["label"],
+      "text": text_val,
+      "style": style_val,
+      "icon_id": icon_val,
+  }
+
+
+def update_button_field(btn_key, field, value):
+  if btn_key not in DEFAULT_BUTTON_CONFIGS:
+    return
+  all_map = get_custom_buttons_map()
+  cur = dict(all_map.get(btn_key) or {})
+  cur[field] = value
+  all_map[btn_key] = cur
+  save_custom_buttons_map(all_map)
+
+
+def build_custom_button(btn_key, **kwargs):
+  cfg = get_button_config(btn_key)
+  text_val = cfg["text"]
+  style_val = cfg["style"]
+  icon_val = cfg["icon_id"]
+
+  extra = {}
+  if style_val in ("primary", "success", "danger"):
+    extra["style"] = style_val
+  if icon_val:
+    extra["icon_custom_emoji_id"] = icon_val
+
+  if not extra:
+    return types.InlineKeyboardButton(text_val, **kwargs)
+
+  try:
+    return types.InlineKeyboardButton(text_val, **extra, **kwargs)
+  except TypeError:
+    btn = types.InlineKeyboardButton(text_val, **kwargs)
+    try:
+      raw_dict = btn.to_dict()
+      raw_dict.update(extra)
+      return types.InlineKeyboardButton.de_json(raw_dict)
+    except Exception:
+      return btn
+
+
+def style_arabic_label(style_key):
+  mapping = {
+      "default": "افتراضي ⚪",
+      "primary": "أزرق (Primary) 🔵",
+      "success": "أخضر (Success) 🟢",
+      "danger": "أحمر (Danger) 🔴",
+  }
+  return mapping.get(style_key, "افتراضي ⚪")
+
+
+def build_buttons_list_menu():
+  kb = types.InlineKeyboardMarkup(row_width=2)
+  for key, default_cfg in DEFAULT_BUTTON_CONFIGS.items():
+    cur_cfg = get_button_config(key)
+    kb.add(
+        types.InlineKeyboardButton(
+            f"✏️ {cur_cfg['text']} ({default_cfg['label']})",
+            callback_data=f"edit_btn_pick_{key}",
+        )
+    )
+  kb.add(
+      types.InlineKeyboardButton("↩️ لوحة الإدارة", callback_data="adm_panel")
+  )
+  return (
+      "🎨 إدارة وتعديل أزرار القائمة الرئيسية\n\nاختر الزر الذي تريد تعديل"
+      " اسمه أو لونه أو أيقونته المميزة:",
+      kb,
+  )
+
+
+def build_single_button_editor(btn_key):
+  cfg = get_button_config(btn_key)
+  default_label = DEFAULT_BUTTON_CONFIGS[btn_key]["label"]
+  icon_display = cfg["icon_id"] if cfg["icon_id"] else "بدون أيقونة مميزة"
+  text_info = (
+      f"🎛️ تعديل الزر: {default_label}\n\n"
+      f"• الاسم الحالي: {cfg['text']}\n"
+      f"• اللون الحالي: {style_arabic_label(cfg['style'])}\n"
+      f"• أيقونة البريميوم: {icon_display}"
+  )
+  kb = types.InlineKeyboardMarkup(row_width=2)
+  kb.add(
+      types.InlineKeyboardButton(
+          "📝 تغيير الاسم", callback_data=f"btn_set_name_{btn_key}"
+      ),
+      types.InlineKeyboardButton(
+          "✨ تغيير الأيقونة", callback_data=f"btn_set_icon_{btn_key}"
+      ),
+  )
+  kb.add(
+      types.InlineKeyboardButton(
+          "⚪ افتراضي", callback_data=f"btn_set_style_{btn_key}_default"
+      ),
+      types.InlineKeyboardButton(
+          "🔵 أزرق", callback_data=f"btn_set_style_{btn_key}_primary"
+      ),
+  )
+  kb.add(
+      types.InlineKeyboardButton(
+          "🟢 أخضر", callback_data=f"btn_set_style_{btn_key}_success"
+      ),
+      types.InlineKeyboardButton(
+          "🔴 أحمر", callback_data=f"btn_set_style_{btn_key}_danger"
+      ),
+  )
+  kb.add(
+      types.InlineKeyboardButton(
+          "↩️ رجوع للأزرار", callback_data="adm_edit_buttons"
+      )
+  )
+  return text_info, kb
+
+
+# ==================================================
+# التحقق من رقم الهاتف والبلدان المسموحة والمرفوضة
+# ==================================================
+def is_phone_verify_enabled():
+  return get_setting("phone_verify_enabled") == "1"
+
+
+def normalize_dial_code(raw_code):
+  code = re.sub(r"[^\d+]", "", (raw_code or "").strip())
+  if not code:
+    return ""
+  if not code.startswith("+"):
+    code = "+" + code
+  if len(code) < 2 or len(code) > 5:
+    return ""
+  return code
+
+
+def extract_dial_code_from_phone(phone_number):
+  cleaned = re.sub(r"[^\d+]", "", (phone_number or "").strip())
+  if not cleaned:
+    return ""
+  if not cleaned.startswith("+"):
+    cleaned = "+" + cleaned
+  for dc in SORTED_DIAL_CODES:
+    if cleaned.startswith(dc):
+      return dc
+  m = re.match(r"^(\+\d{1,3})", cleaned)
+  return m.group(1) if m else ""
+
+
+def get_allowed_countries():
+  with db_lock:
+    cursor.execute(
+        "SELECT dial_code FROM allowed_countries ORDER BY dial_code ASC"
+    )
+    return [r[0] for r in cursor.fetchall()]
+
+
+def get_blocked_countries():
+  with db_lock:
+    cursor.execute(
+        "SELECT dial_code FROM blocked_countries ORDER BY dial_code ASC"
+    )
+    return [r[0] for r in cursor.fetchall()]
+
+
+def format_code_label(dc):
+  cname = COUNTRY_CODES.get(dc)
+  return f"{dc} ({cname})" if cname else dc
+
+
+def build_phone_verify_menu():
+  enabled = is_phone_verify_enabled()
+  allowed = get_allowed_countries()
+  blocked = get_blocked_countries()
+
+  status_txt = (
+      "مفعّل ✅ (إجباري قبل استخدام البوت)"
+      if enabled
+      else "متوقف 🛑 (غير إجباري حالياً)"
+  )
+  allowed_txt = (
+      ", ".join(format_code_label(c) for c in allowed)
+      if allowed
+      else "الكل مسموح (ما لم يكن محظوراً)"
+  )
+  blocked_txt = (
+      ", ".join(format_code_label(c) for c in blocked)
+      if blocked
+      else "لا توجد بلدان مرفوضة"
+  )
+
+  msg = (
+      "📱 إعدادات التحقق من رقم الهاتف والبلدان\n\n"
+      f"• الحالة: {status_txt}\n"
+      f"• البلدان المسموحة: {allowed_txt}\n"
+      f"• البلدان المرفوضة (يتم حظرها تلقائياً): {blocked_txt}\n\n"
+      "ملاحظة: أرسل مفتاح الدولة مثل +963 أو +20 أو +966."
+  )
+
+  kb = types.InlineKeyboardMarkup(row_width=1)
+  if enabled:
+    kb.add(
+        types.InlineKeyboardButton(
+            "🛑 إيقاف التحقق من الهاتف", callback_data="ph_toggle_off"
+        )
+    )
+  else:
+    kb.add(
+        types.InlineKeyboardButton(
+            "✅ تفعيل التحقق من الهاتف", callback_data="ph_toggle_on"
+        )
+    )
+  kb.add(
+      types.InlineKeyboardButton(
+          "➕ إضافة بلد مسموح", callback_data="ph_add_allowed"
+      ),
+      types.InlineKeyboardButton(
+          "📋 عرض / حذف البلدان المسموحة", callback_data="ph_list_allowed"
+      ),
+      types.InlineKeyboardButton(
+          "🚫 إضافة بلد مرفوض (حظر)", callback_data="ph_add_blocked"
+      ),
+      types.InlineKeyboardButton(
+          "📋 عرض / حذف البلدان المرفوضة", callback_data="ph_list_blocked"
+      ),
+      types.InlineKeyboardButton("↩️ لوحة الإدارة", callback_data="adm_panel"),
+  )
+  return msg, kb
+
+
+def build_country_list_view(list_type):
+  if list_type == "allowed":
+    items = get_allowed_countries()
+    title = "✅ قائمة البلدان المسموحة (اضغط لحذف أي مفتاح):"
+    del_prefix = "ph_del_allowed_"
+  else:
+    items = get_blocked_countries()
+    title = "🚫 قائمة البلدان المرفوضة (اضغط لحذف أي مفتاح):"
+    del_prefix = "ph_del_blocked_"
+
+  kb = types.InlineKeyboardMarkup(row_width=1)
+  if not items:
+    txt = f"{title}\n\n📭 القائمة فارغة حالياً."
+  else:
+    txt = f"{title}\n\n"
+    for idx, dc in enumerate(items, 1):
+      txt += f"{idx}. {format_code_label(dc)}\n"
+      kb.add(
+          types.InlineKeyboardButton(
+              f"🗑️ حذف {format_code_label(dc)}",
+              callback_data=f"{del_prefix}{dc}",
+          )
+      )
+  kb.add(
+      types.InlineKeyboardButton(
+          "↩️ رجوع لإعدادات الهاتف", callback_data="adm_phone_verify"
+      )
+  )
+  return txt, kb
+
+
+def is_user_phone_verified(uid):
+  if is_admin(uid):
+    return True
+  user = get_user(uid)
+  if not user:
+    return False
+  verified_flag = int(user[8] or 0) if len(user) > 8 else 0
+  phone_val = user[7] if len(user) > 7 else None
+  return bool(verified_flag == 1 and phone_val)
+
+
+def prompt_phone_verification(chat_id):
+  kb = types.ReplyKeyboardMarkup(resize_keyboard=True, one_time_keyboard=True)
+  kb.add(
+      types.KeyboardButton("📱 مشاركة رقم الهاتف", request_contact=True),
+      types.KeyboardButton("إلغاء"),
+  )
+  bot.send_message(
+      chat_id,
+      "📱 للمتابعة واستخدام البوت، يرجى مشاركة رقم هاتفك بالضغط على الزر"
+      " أدناه 👇\n⚠️ سيتم التحقق من مفتاح بلدك تلقائياً.",
+      reply_markup=kb,
+  )
+
+
+def check_phone_verify_message(message):
+  if not is_phone_verify_enabled():
+    return False
+  uid = message.from_user.id
+  if is_admin(uid):
+    return False
+  if check_ban_message(message):
+    return True
+  if not is_user_phone_verified(uid):
+    prompt_phone_verification(message.chat.id)
+    return True
+  return False
+
+
+def check_phone_verify_callback(call):
+  if not is_phone_verify_enabled():
+    return False
+  uid = call.from_user.id
+  if is_admin(uid):
+    return False
+  if check_ban_callback(call):
+    return True
+  if not is_user_phone_verified(uid):
+    bot.answer_callback_query(
+        call.id, "📱 يرجى التحقق من رقم هاتفك أولاً.", show_alert=True
+    )
+    chat_id = (
+        call.message.chat.id if (call.message and call.message.chat) else uid
+    )
+    prompt_phone_verification(chat_id)
+    return True
+  return False
 
 
 def is_maintenance_enabled():
@@ -583,11 +1143,28 @@ WHEEL_HTML = """
   <title>🎡 عجلة الحظ</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
+    @keyframes floatIcon {
+      0%, 100% { transform: translateY(0px) rotate(0deg) scale(1); }
+      50% { transform: translateY(-6px) rotate(8deg) scale(1.08); }
+    }
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 24px rgba(56, 189, 248, 0.35), 0 0 48px rgba(168, 85, 247, 0.2); }
+      50% { box-shadow: 0 0 36px rgba(250, 204, 21, 0.55), 0 0 64px rgba(236, 72, 153, 0.35); }
+    }
+    @keyframes pointerBounce {
+      0%, 100% { transform: translateX(-50%) translateY(0px); }
+      50% { transform: translateX(-50%) translateY(5px); }
+    }
+    @keyframes popResult {
+      0% { transform: scale(0.85); opacity: 0.3; }
+      70% { transform: scale(1.06); opacity: 1; }
+      100% { transform: scale(1); opacity: 1; }
+    }
     body {
       margin: 0;
       font-family: Tahoma, Arial, sans-serif;
-      background: #0f172a;
-      color: #fff;
+      background: radial-gradient(circle at top, #1e1b4b 0%, #0f172a 55%, #020617 100%);
+      color: #f8fafc;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -595,55 +1172,92 @@ WHEEL_HTML = """
       min-height: 100vh;
       gap: 20px;
     }
+    .title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .anim-icon {
+      font-size: 32px;
+      display: inline-block;
+      animation: floatIcon 2.2s ease-in-out infinite;
+    }
+    h2 {
+      margin: 0;
+      font-size: 26px;
+      background: linear-gradient(90deg, #facc15, #38bdf8, #f472b6);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
     .wheel-box {
       position: relative;
-      width: 290px;
-      height: 290px;
+      width: 295px;
+      height: 295px;
+      border-radius: 50%;
+      animation: pulseGlow 3s ease-in-out infinite;
     }
     .pointer {
       position: absolute;
-      top: -14px;
+      top: -16px;
       left: 50%;
-      transform: translateX(-50%);
       width: 0;
       height: 0;
-      border-left: 14px solid transparent;
-      border-right: 14px solid transparent;
-      border-top: 26px solid #facc15;
+      border-left: 15px solid transparent;
+      border-right: 15px solid transparent;
+      border-top: 28px solid #facc15;
+      filter: drop-shadow(0 4px 8px rgba(250, 204, 21, 0.6));
       z-index: 10;
+      animation: pointerBounce 1.1s ease-in-out infinite;
     }
     canvas {
       width: 100%;
       height: 100%;
       border-radius: 50%;
-      box-shadow: 0 0 25px rgba(56, 189, 248, 0.35);
+      border: 4px solid #facc15;
+      box-sizing: border-box;
       transition: transform 4s cubic-bezier(0.17, 0.67, 0.12, 0.99);
     }
     button {
-      background: linear-gradient(135deg, #2563eb, #06b6d4);
-      color: #fff;
+      background: linear-gradient(135deg, #f59e0b, #ec4899, #2563eb);
+      background-size: 200% 200%;
+      color: #ffffff;
       border: none;
-      padding: 14px 32px;
-      font-size: 17px;
+      padding: 14px 34px;
+      font-size: 18px;
       font-weight: bold;
-      border-radius: 12px;
+      border-radius: 14px;
       cursor: pointer;
+      box-shadow: 0 8px 24px rgba(236, 72, 153, 0.35);
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+    button:hover:not(:disabled) {
+      transform: translateY(-2px) scale(1.03);
+      box-shadow: 0 12px 28px rgba(56, 189, 248, 0.45);
     }
     button:disabled {
-      opacity: 0.5;
+      opacity: 0.55;
       cursor: not-allowed;
     }
     #result {
       font-size: 18px;
-      min-height: 28px;
-      color: #38bdf8;
+      font-weight: bold;
+      min-height: 30px;
+      color: #4ade80;
       text-align: center;
-      padding: 0 12px;
+      padding: 6px 14px;
+      border-radius: 10px;
+    }
+    .result-pop {
+      animation: popResult 0.45s ease-out;
     }
   </style>
 </head>
 <body>
-  <h2>🎡 عجلة الحظ</h2>
+  <div class="title-wrap">
+    <span class="anim-icon">🎡</span>
+    <h2>عجلة الحظ الملكية</h2>
+    <span class="anim-icon" style="animation-delay: 0.6s;">✨</span>
+  </div>
   <div class="wheel-box">
     <div class="pointer"></div>
     <canvas id="wheel" width="500" height="500"></canvas>
@@ -656,7 +1270,7 @@ WHEEL_HTML = """
     if (tg) tg.expand();
 
     const prizes = {{ prizes_json | safe }};
-    const colors = ["#1d4ed8", "#0284c7", "#0d9488", "#7c3aed", "#db2777", "#d97706"];
+    const colors = ["#2563eb", "#0891b2", "#059669", "#7c3aed", "#db2777", "#ea580c"];
     const canvas = document.getElementById("wheel");
     const ctx = canvas.getContext("2d");
     let currentAngle = 0;
@@ -676,7 +1290,7 @@ WHEEL_HTML = """
         ctx.arc(cx, cy, r, start, end);
         ctx.fillStyle = colors[i % colors.length];
         ctx.fill();
-        ctx.strokeStyle = "#0f172a";
+        ctx.strokeStyle = "#fef08a";
         ctx.lineWidth = 3;
         ctx.stroke();
 
@@ -697,6 +1311,8 @@ WHEEL_HTML = """
       const btn = document.getElementById("spinBtn");
       const resBox = document.getElementById("result");
       btn.disabled = true;
+      resBox.classList.remove("result-pop");
+      resBox.style.color = "#38bdf8";
       resBox.textContent = "⏳ جاري التدوير...";
 
       const urlParams = new URLSearchParams(window.location.search);
@@ -712,7 +1328,9 @@ WHEEL_HTML = """
         });
         const data = await resp.json();
         if (!resp.ok || !data.ok) {
+          resBox.style.color = "#f87171";
           resBox.textContent = data.error || "تعذر التدوير حالياً";
+          resBox.classList.add("result-pop");
           btn.disabled = false;
           return;
         }
@@ -722,11 +1340,15 @@ WHEEL_HTML = """
         canvas.style.transform = `rotate(${currentAngle}deg)`;
 
         setTimeout(() => {
+          resBox.style.color = "#4ade80";
           resBox.textContent = `🎉 مبروك! ربحت: ${data.prize} (+${data.points} نقطة)`;
+          resBox.classList.add("result-pop");
           btn.disabled = false;
         }, 4100);
       } catch (err) {
+        resBox.style.color = "#f87171";
         resBox.textContent = "❌ خطأ في الاتصال بالسيرفر";
+        resBox.classList.add("result-pop");
         btn.disabled = false;
       }
     }
@@ -775,6 +1397,14 @@ def api_wheel_spin():
     )
   if user[5] == 1:
     return jsonify({"ok": False, "error": "🚫 الحساب محظور."}), 403
+  if is_phone_verify_enabled() and not is_user_phone_verified(uid):
+    return (
+        jsonify({
+            "ok": False,
+            "error": "📱 يرجى التحقق من رقم هاتفك في البوت أولاً.",
+        }),
+        403,
+    )
 
   current_spins = int(user[4] or 0)
 
@@ -868,32 +1498,24 @@ def main_menu_markup(uid=None, username=""):
   wheel_url = build_user_wheel_url(uid, username) if uid else WEBAPP_URL
   kb = types.InlineKeyboardMarkup(row_width=2)
   kb.add(
-      types.InlineKeyboardButton(
-          "🎡 عجلة الحظ", web_app=types.WebAppInfo(url=wheel_url)
+      build_custom_button(
+          "wheel", web_app=types.WebAppInfo(url=wheel_url)
       ),
-      types.InlineKeyboardButton("💰 رصيدي", callback_data="btn_balance"),
+      build_custom_button("balance", callback_data="btn_balance"),
   )
   kb.add(
-      types.InlineKeyboardButton("👥 رابط الإحالة", callback_data="btn_ref"),
-      types.InlineKeyboardButton("💸 سحب الرصيد", callback_data="btn_withdraw"),
+      build_custom_button("ref", callback_data="btn_ref"),
+      build_custom_button("withdraw", callback_data="btn_withdraw"),
   )
   kb.add(
-      types.InlineKeyboardButton("🎁 أكواد الهدايا", callback_data="btn_gift"),
-      types.InlineKeyboardButton(
-          "🎯 المكافأة اليومية", callback_data="btn_daily"
-      ),
+      build_custom_button("gift", callback_data="btn_gift"),
+      build_custom_button("daily", callback_data="btn_daily"),
   )
   kb.add(
-      types.InlineKeyboardButton("ℹ️ معلوماتي", callback_data="btn_my_info"),
-      types.InlineKeyboardButton(
-          "🏆 المتصدرين", callback_data="btn_leaderboard"
-      ),
+      build_custom_button("my_info", callback_data="btn_my_info"),
+      build_custom_button("leaderboard", callback_data="btn_leaderboard"),
   )
-  kb.add(
-      types.InlineKeyboardButton(
-          "📞 تواصل مع الدعم الفني", callback_data="btn_support"
-      )
-  )
+  kb.add(build_custom_button("support", callback_data="btn_support"))
   return kb
 
 
@@ -902,6 +1524,11 @@ def admin_menu_markup():
       "🛠️ وضع الصيانة: مفعّل ✅"
       if is_maintenance_enabled()
       else "🛠️ وضع الصيانة: متوقف 🛑"
+  )
+  phone_label = (
+      "📱 تحقق الهاتف: مفعّل ✅"
+      if is_phone_verify_enabled()
+      else "📱 تحقق الهاتف: متوقف 🛑"
   )
   kb = types.InlineKeyboardMarkup(row_width=2)
   kb.add(
@@ -936,24 +1563,41 @@ def admin_menu_markup():
   )
   kb.add(
       types.InlineKeyboardButton(
+          "👋 تخصيص الرسالة الترحيبية", callback_data="adm_edit_welcome"
+      ),
+      types.InlineKeyboardButton(
+          "👮‍♂️ إضافة أدمن", callback_data="adm_add_admin"
+      ),
+  )
+  kb.add(
+      types.InlineKeyboardButton(
+          "🗑️ حذف أدمن", callback_data="adm_del_admin"
+      ),
+      types.InlineKeyboardButton(
+          "🎨 تعديل الأزرار", callback_data="adm_edit_buttons"
+      ),
+  )
+  kb.add(
+      types.InlineKeyboardButton(phone_label, callback_data="adm_phone_verify"),
+      types.InlineKeyboardButton(
           "➕ إضافة قناة اشتراك", callback_data="adm_add_chan"
       ),
+  )
+  kb.add(
       types.InlineKeyboardButton(
           "🗑️ حذف قناة اشتراك", callback_data="adm_del_chan"
       ),
-  )
-  kb.add(
       types.InlineKeyboardButton(
           "💰 إضافة رصيد لمستخدم", callback_data="adm_add_balance"
       ),
-      types.InlineKeyboardButton(
-          "💸 خصم رصيد من مستخدم", callback_data="adm_sub_balance"
-      ),
   )
   kb.add(
       types.InlineKeyboardButton(
+          "💸 خصم رصيد من مستخدم", callback_data="adm_sub_balance"
+      ),
+      types.InlineKeyboardButton(
           "👥 البحث وإدارة المستخدمين", callback_data="adm_manage_users"
-      )
+      ),
   )
   kb.add(
       types.InlineKeyboardButton(
@@ -1172,10 +1816,11 @@ def start(message):
   register_user(message, inviter)
   if check_force_sub_message(message):
     return
+  if check_phone_verify_message(message):
+    return
   bot.send_message(
       uid,
-      "🎉 أهلاً بك في البوت التفاعلي!\n\nاختر الخدمة المطلوبة من القائمة"
-      " أدناه 👇",
+      get_welcome_message(),
       reply_markup=main_menu_markup(uid, message.from_user.username or ""),
   )
 
@@ -1189,6 +1834,79 @@ def admin_panel(message):
       message.chat.id,
       "👨‍💻 لوحة التحكم والإدارة",
       reply_markup=admin_menu_markup(),
+  )
+
+
+# ==================================================
+# استقبال رقم الهاتف والتحقق من البلد والحظر
+# ==================================================
+@bot.message_handler(content_types=["contact"])
+def handle_contact(message):
+  if check_maintenance_message(message):
+    return
+  uid = message.from_user.id
+  contact = message.contact
+  if not contact:
+    return
+
+  ensure_user_exists(uid, message.from_user.username or "")
+
+  if contact.user_id and contact.user_id != uid:
+    bot.send_message(
+        message.chat.id,
+        "❌ يرجى مشاركة رقم هاتفك الشخصي فقط وليس رقم شخص آخر.",
+    )
+    return
+
+  raw_phone = contact.phone_number or ""
+  clean_phone = raw_phone if raw_phone.startswith("+") else ("+" + raw_phone)
+  dial_code = extract_dial_code_from_phone(clean_phone)
+
+  allowed_list = get_allowed_countries()
+  blocked_list = get_blocked_countries()
+
+  is_blocked = False
+  ban_reason = ""
+  if dial_code in blocked_list:
+    is_blocked = True
+    ban_reason = f"البلد المرفوض ({format_code_label(dial_code)})"
+  elif allowed_list and dial_code not in allowed_list:
+    is_blocked = True
+    ban_reason = (
+        f"البلد غير المسموح ({format_code_label(dial_code) if dial_code else 'غير معروف'})"
+    )
+
+  with db_lock:
+    cursor.execute(
+        "UPDATE users SET phone=?, phone_verified=?, banned=? WHERE user_id=?",
+        (
+            clean_phone,
+            0 if is_blocked else 1,
+            1 if is_blocked else 0,
+            uid,
+        ),
+    )
+    db.commit()
+
+  if is_blocked:
+    bot.send_message(
+        message.chat.id,
+        f"🚫 تم حظر حسابك تلقائياً بسبب: {ban_reason}.",
+        reply_markup=types.ReplyKeyboardRemove(),
+    )
+    return
+
+  bot.send_message(
+      message.chat.id,
+      f"✅ تم التحقق من رقم هاتفك بنجاح ({clean_phone})!",
+      reply_markup=types.ReplyKeyboardRemove(),
+  )
+  if check_force_sub_message(message):
+    return
+  bot.send_message(
+      uid,
+      get_welcome_message(),
+      reply_markup=main_menu_markup(uid, message.from_user.username or ""),
   )
 
 
@@ -1256,6 +1974,8 @@ def handle_callbacks(call):
     return
   if check_force_sub_callback(call):
     return
+  if check_phone_verify_callback(call):
+    return
 
   chat_id = call.message.chat.id if (call.message and call.message.chat) else uid
 
@@ -1266,6 +1986,252 @@ def handle_callbacks(call):
     return
 
   data = call.data or ""
+
+  if data == "adm_phone_verify":
+    if not is_admin(uid):
+      bot.answer_callback_query(call.id, "⛔ للمشرفين فقط", show_alert=True)
+      return
+    msg_text, kb = build_phone_verify_menu()
+    bot.answer_callback_query(call.id)
+    if call.message and call.message.chat:
+      try:
+        bot.edit_message_text(
+            msg_text, call.message.chat.id, call.message.message_id, reply_markup=kb
+        )
+      except Exception:
+        bot.send_message(chat_id, msg_text, reply_markup=kb)
+    else:
+      bot.send_message(chat_id, msg_text, reply_markup=kb)
+    return
+
+  if data == "ph_toggle_on":
+    if not is_admin(uid):
+      return
+    save_setting("phone_verify_enabled", "1")
+    bot.answer_callback_query(
+        call.id, "✅ تم تفعيل التحقق من رقم الهاتف.", show_alert=True
+    )
+    msg_text, kb = build_phone_verify_menu()
+    if call.message and call.message.chat:
+      try:
+        bot.edit_message_text(
+            msg_text, call.message.chat.id, call.message.message_id, reply_markup=kb
+        )
+      except Exception:
+        bot.send_message(chat_id, msg_text, reply_markup=kb)
+    return
+
+  if data == "ph_toggle_off":
+    if not is_admin(uid):
+      return
+    save_setting("phone_verify_enabled", "0")
+    bot.answer_callback_query(
+        call.id, "🛑 تم إيقاف التحقق من رقم الهاتف.", show_alert=True
+    )
+    msg_text, kb = build_phone_verify_menu()
+    if call.message and call.message.chat:
+      try:
+        bot.edit_message_text(
+            msg_text, call.message.chat.id, call.message.message_id, reply_markup=kb
+        )
+      except Exception:
+        bot.send_message(chat_id, msg_text, reply_markup=kb)
+    return
+
+  if data == "ph_add_allowed":
+    if not is_admin(uid):
+      return
+    states[uid] = "admin_ph_add_allowed"
+    bot.answer_callback_query(call.id)
+    bot.send_message(
+        chat_id,
+        "➕ أرسل مفتاح الدولة المسموحة (مثال: +963 أو +20 أو +966):",
+    )
+    return
+
+  if data == "ph_add_blocked":
+    if not is_admin(uid):
+      return
+    states[uid] = "admin_ph_add_blocked"
+    bot.answer_callback_query(call.id)
+    bot.send_message(
+        chat_id,
+        "🚫 أرسل مفتاح الدولة المرفوضة ليتم حظر أصحابها تلقائياً (مثال: +1 أو"
+        " +98):",
+    )
+    return
+
+  if data == "ph_list_allowed":
+    if not is_admin(uid):
+      return
+    msg_text, kb = build_country_list_view("allowed")
+    bot.answer_callback_query(call.id)
+    if call.message and call.message.chat:
+      try:
+        bot.edit_message_text(
+            msg_text, call.message.chat.id, call.message.message_id, reply_markup=kb
+        )
+      except Exception:
+        bot.send_message(chat_id, msg_text, reply_markup=kb)
+    return
+
+  if data == "ph_list_blocked":
+    if not is_admin(uid):
+      return
+    msg_text, kb = build_country_list_view("blocked")
+    bot.answer_callback_query(call.id)
+    if call.message and call.message.chat:
+      try:
+        bot.edit_message_text(
+            msg_text, call.message.chat.id, call.message.message_id, reply_markup=kb
+        )
+      except Exception:
+        bot.send_message(chat_id, msg_text, reply_markup=kb)
+    return
+
+  if data.startswith("ph_del_allowed_"):
+    if not is_admin(uid):
+      return
+    dc = data.replace("ph_del_allowed_", "")
+    with db_lock:
+      cursor.execute("DELETE FROM allowed_countries WHERE dial_code=?", (dc,))
+      db.commit()
+    bot.answer_callback_query(
+        call.id, f"🗑️ تم حذف {dc} من البلدان المسموحة.", show_alert=True
+    )
+    msg_text, kb = build_country_list_view("allowed")
+    if call.message and call.message.chat:
+      try:
+        bot.edit_message_text(
+            msg_text, call.message.chat.id, call.message.message_id, reply_markup=kb
+        )
+      except Exception:
+        bot.send_message(chat_id, msg_text, reply_markup=kb)
+    return
+
+  if data.startswith("ph_del_blocked_"):
+    if not is_admin(uid):
+      return
+    dc = data.replace("ph_del_blocked_", "")
+    with db_lock:
+      cursor.execute("DELETE FROM blocked_countries WHERE dial_code=?", (dc,))
+      db.commit()
+    bot.answer_callback_query(
+        call.id, f"🗑️ تم حذف {dc} من البلدان المرفوضة.", show_alert=True
+    )
+    msg_text, kb = build_country_list_view("blocked")
+    if call.message and call.message.chat:
+      try:
+        bot.edit_message_text(
+            msg_text, call.message.chat.id, call.message.message_id, reply_markup=kb
+        )
+      except Exception:
+        bot.send_message(chat_id, msg_text, reply_markup=kb)
+    return
+
+  if data == "adm_edit_buttons":
+    if not is_admin(uid):
+      bot.answer_callback_query(call.id, "⛔ للمشرفين فقط", show_alert=True)
+      return
+    msg_text, kb = build_buttons_list_menu()
+    bot.answer_callback_query(call.id)
+    if call.message and call.message.chat:
+      try:
+        bot.edit_message_text(
+            msg_text, call.message.chat.id, call.message.message_id, reply_markup=kb
+        )
+      except Exception:
+        bot.send_message(chat_id, msg_text, reply_markup=kb)
+    else:
+      bot.send_message(chat_id, msg_text, reply_markup=kb)
+    return
+
+  if data.startswith("edit_btn_pick_"):
+    if not is_admin(uid):
+      bot.answer_callback_query(call.id, "⛔ للمشرفين فقط", show_alert=True)
+      return
+    btn_key = data.replace("edit_btn_pick_", "")
+    if btn_key not in DEFAULT_BUTTON_CONFIGS:
+      bot.answer_callback_query(call.id, "❌ زر غير موجود.", show_alert=True)
+      return
+    msg_text, kb = build_single_button_editor(btn_key)
+    bot.answer_callback_query(call.id)
+    if call.message and call.message.chat:
+      try:
+        bot.edit_message_text(
+            msg_text, call.message.chat.id, call.message.message_id, reply_markup=kb
+        )
+      except Exception:
+        bot.send_message(chat_id, msg_text, reply_markup=kb)
+    else:
+      bot.send_message(chat_id, msg_text, reply_markup=kb)
+    return
+
+  if data.startswith("btn_set_name_"):
+    if not is_admin(uid):
+      bot.answer_callback_query(call.id, "⛔ للمشرفين فقط", show_alert=True)
+      return
+    btn_key = data.replace("btn_set_name_", "")
+    if btn_key not in DEFAULT_BUTTON_CONFIGS:
+      return
+    states[uid] = f"admin_set_btn_name_{btn_key}"
+    bot.answer_callback_query(call.id)
+    bot.send_message(
+        chat_id,
+        f"📝 أرسل الاسم الجديد للزر ({DEFAULT_BUTTON_CONFIGS[btn_key]['label']}):",
+    )
+    return
+
+  if data.startswith("btn_set_icon_"):
+    if not is_admin(uid):
+      bot.answer_callback_query(call.id, "⛔ للمشرفين فقط", show_alert=True)
+      return
+    btn_key = data.replace("btn_set_icon_", "")
+    if btn_key not in DEFAULT_BUTTON_CONFIGS:
+      return
+    states[uid] = f"admin_set_btn_icon_{btn_key}"
+    bot.answer_callback_query(call.id)
+    bot.send_message(
+        chat_id,
+        "✨ أرسل معرف الأيقونة البريميوم (custom_emoji_id) للزر\n(أو أرسل"
+        " إيموجي مخصص من حسابك المميز أو أرسل 0 لإزالة الأيقونة):",
+    )
+    return
+
+  if data.startswith("btn_set_style_"):
+    if not is_admin(uid):
+      bot.answer_callback_query(call.id, "⛔ للمشرفين فقط", show_alert=True)
+      return
+    rest = data.replace("btn_set_style_", "")
+    parts = rest.rsplit("_", 1)
+    if len(parts) == 2:
+      btn_key, style_val = parts[0], parts[1]
+      if btn_key in DEFAULT_BUTTON_CONFIGS and style_val in (
+          "default",
+          "primary",
+          "success",
+          "danger",
+      ):
+        update_button_field(btn_key, "style", style_val)
+        bot.answer_callback_query(
+            call.id,
+            f"✅ تم تغيير لون الزر إلى: {style_arabic_label(style_val)}",
+            show_alert=True,
+        )
+        msg_text, kb = build_single_button_editor(btn_key)
+        if call.message and call.message.chat:
+          try:
+            bot.edit_message_text(
+                msg_text,
+                call.message.chat.id,
+                call.message.message_id,
+                reply_markup=kb,
+            )
+          except Exception:
+            bot.send_message(chat_id, msg_text, reply_markup=kb)
+        else:
+          bot.send_message(chat_id, msg_text, reply_markup=kb)
+    return
 
   if data == "adm_toggle_maintenance":
     if not is_admin(uid):
@@ -1290,6 +2256,78 @@ def handle_callbacks(call):
         pass
     return
 
+  if data == "adm_edit_welcome":
+    if not is_admin(uid):
+      bot.answer_callback_query(call.id, "⛔ للمشرفين فقط", show_alert=True)
+      return
+    states[uid] = "admin_edit_welcome"
+    bot.answer_callback_query(call.id)
+    bot.send_message(
+        chat_id,
+        f"👋 الرسالة الترحيبية الحالية:\n\n{get_welcome_message()}\n\nأرسل"
+        " الآن نص الرسالة الترحيبية الجديدة:",
+    )
+    return
+
+  if data == "adm_add_admin":
+    if not is_admin(uid):
+      bot.answer_callback_query(call.id, "⛔ للمشرفين فقط", show_alert=True)
+      return
+    states[uid] = "admin_add_admin"
+    bot.answer_callback_query(call.id)
+    bot.send_message(
+        chat_id,
+        "👮‍♂️ أرسل آيدي المستخدم (ID) الذي تريد إضافته كأدمن (أرقام فقط):",
+    )
+    return
+
+  if data == "adm_del_admin":
+    if not is_admin(uid):
+      bot.answer_callback_query(call.id, "⛔ للمشرفين فقط", show_alert=True)
+      return
+    msg_text, kb = build_del_admins_view()
+    bot.answer_callback_query(call.id)
+    bot.send_message(chat_id, msg_text, reply_markup=kb)
+    return
+
+  if data.startswith("adm_rem_"):
+    if not is_admin(uid):
+      bot.answer_callback_query(call.id, "⛔ للمشرفين فقط", show_alert=True)
+      return
+    target_id_str = data.replace("adm_rem_", "")
+    if not target_id_str.isdigit():
+      bot.answer_callback_query(call.id, "❌ آيدي غير صالح.", show_alert=True)
+      return
+    target_id = int(target_id_str)
+    if target_id == OWNER_ID:
+      bot.answer_callback_query(
+          call.id, "⛔ لا يمكن حذف المدير الأساسي.", show_alert=True
+      )
+      return
+    with db_lock:
+      cursor.execute("DELETE FROM admins WHERE user_id=?", (target_id,))
+      db.commit()
+    bot.answer_callback_query(
+        call.id, f"✅ تم حذف الأدمن ({target_id}).", show_alert=True
+    )
+    try:
+      bot.send_message(
+          target_id, "⚠️ تم إزالة صلاحيات الأدمن الخاصة بك في البوت."
+      )
+    except Exception:
+      pass
+    msg_text, kb = build_del_admins_view()
+    if call.message and call.message.chat:
+      try:
+        bot.edit_message_text(
+            msg_text, call.message.chat.id, call.message.message_id, reply_markup=kb
+        )
+      except Exception:
+        bot.send_message(chat_id, msg_text, reply_markup=kb)
+    else:
+      bot.send_message(chat_id, msg_text, reply_markup=kb)
+    return
+
   if data == "check_sub":
     missing = get_unsubscribed_channels(uid, call.from_user.username or "")
     if missing:
@@ -1298,11 +2336,14 @@ def handle_callbacks(call):
       )
       return
     ensure_user_exists(uid, call.from_user.username or "")
+    if is_phone_verify_enabled() and not is_user_phone_verified(uid):
+      bot.answer_callback_query(call.id, "✅ تم التحقق من الاشتراك!")
+      prompt_phone_verification(chat_id)
+      return
     bot.answer_callback_query(call.id, "✅ تم التحقق من اشتراكك بنجاح!")
     bot.send_message(
         chat_id,
-        "🎉 أهلاً بك في البوت التفاعلي!\n\nاختر الخدمة المطلوبة من القائمة"
-        " أدناه 👇",
+        get_welcome_message(),
         reply_markup=main_menu_markup(uid, call.from_user.username or ""),
     )
     return
@@ -2051,7 +3092,7 @@ def handle_text(message):
     temp_gift_data.pop(uid, None)
     temp_ref_data.pop(uid, None)
     temp_method_data.pop(uid, None)
-    bot.reply_to(message, "تم إلغاء العملية.")
+    bot.reply_to(message, "تم إلغاء العملية.", reply_markup=types.ReplyKeyboardRemove())
     return
 
   if check_maintenance_message(message):
@@ -2061,6 +3102,163 @@ def handle_text(message):
     return
 
   state = states.get(uid)
+
+  if state == "admin_ph_add_allowed":
+    if not is_admin(uid):
+      states.pop(uid, None)
+      return
+    dc = normalize_dial_code(text)
+    if not dc:
+      bot.reply_to(message, "❌ مفتاح الدولة غير صالح (مثال: +963 أو +20):")
+      return
+    with db_lock:
+      cursor.execute(
+          "INSERT OR IGNORE INTO allowed_countries (dial_code) VALUES (?)", (dc,)
+      )
+      cursor.execute("DELETE FROM blocked_countries WHERE dial_code=?", (dc,))
+      db.commit()
+    states.pop(uid, None)
+    msg_text, kb = build_phone_verify_menu()
+    bot.reply_to(
+        message, f"✅ تمت إضافة {format_code_label(dc)} للبلدان المسموحة."
+    )
+    bot.send_message(message.chat.id, msg_text, reply_markup=kb)
+    return
+
+  if state == "admin_ph_add_blocked":
+    if not is_admin(uid):
+      states.pop(uid, None)
+      return
+    dc = normalize_dial_code(text)
+    if not dc:
+      bot.reply_to(message, "❌ مفتاح الدولة غير صالح (مثال: +1 أو +98):")
+      return
+    with db_lock:
+      cursor.execute(
+          "INSERT OR IGNORE INTO blocked_countries (dial_code) VALUES (?)", (dc,)
+      )
+      cursor.execute("DELETE FROM allowed_countries WHERE dial_code=?", (dc,))
+      db.commit()
+    states.pop(uid, None)
+    msg_text, kb = build_phone_verify_menu()
+    bot.reply_to(
+        message,
+        f"🚫 تمت إضافة {format_code_label(dc)} للبلدان المرفوضة (سيتم حظر"
+        " أصحابها تلقائياً).",
+    )
+    bot.send_message(message.chat.id, msg_text, reply_markup=kb)
+    return
+
+  if state and state.startswith("admin_set_btn_name_"):
+    if not is_admin(uid):
+      states.pop(uid, None)
+      return
+    btn_key = state.replace("admin_set_btn_name_", "")
+    if not text:
+      bot.reply_to(message, "❌ يرجى إرسال اسم صالح للزر:")
+      return
+    update_button_field(btn_key, "text", text)
+    states.pop(uid, None)
+    msg_text, kb = build_single_button_editor(btn_key)
+    bot.reply_to(message, f"✅ تم تحديث اسم الزر إلى: {text}")
+    bot.send_message(message.chat.id, msg_text, reply_markup=kb)
+    return
+
+  if state and state.startswith("admin_set_btn_icon_"):
+    if not is_admin(uid):
+      states.pop(uid, None)
+      return
+    btn_key = state.replace("admin_set_btn_icon_", "")
+    extracted_icon = ""
+    if text in ("0", "بدون", "حذف", "none", "None"):
+      extracted_icon = ""
+    elif message.entities:
+      for ent in message.entities:
+        if getattr(ent, "type", "") == "custom_emoji" and getattr(
+            ent, "custom_emoji_id", None
+        ):
+          extracted_icon = str(ent.custom_emoji_id).strip()
+          break
+    if not extracted_icon and text.isdigit():
+      extracted_icon = text
+
+    if not extracted_icon and text not in (
+        "0",
+        "بدون",
+        "حذف",
+        "none",
+        "None",
+    ):
+      bot.reply_to(
+          message,
+          "❌ أرسل معرف الأيقونة الرقمي (custom_emoji_id) أو إيموجي بريميوم"
+          " أو 0 لإزالتها:",
+      )
+      return
+
+    update_button_field(btn_key, "icon_id", extracted_icon)
+    states.pop(uid, None)
+    msg_text, kb = build_single_button_editor(btn_key)
+    if extracted_icon:
+      bot.reply_to(
+          message, f"✅ تم تعيين معرف الأيقونة المميزة: {extracted_icon}"
+      )
+    else:
+      bot.reply_to(message, "✅ تم إزالة الأيقونة المميزة من الزر.")
+    bot.send_message(message.chat.id, msg_text, reply_markup=kb)
+    return
+
+  if state == "admin_edit_welcome":
+    if not is_admin(uid):
+      states.pop(uid, None)
+      return
+    if not text:
+      bot.reply_to(message, "❌ يرجى إرسال نص صالح للرسالة الترحيبية:")
+      return
+    save_setting("welcome_message", text)
+    states.pop(uid, None)
+    bot.reply_to(
+        message,
+        f"✅ تم تحديث الرسالة الترحيبية بنجاح!\n\n👋 النص الجديد:\n{text}",
+    )
+    return
+
+  if state == "admin_add_admin":
+    if not is_admin(uid):
+      states.pop(uid, None)
+      return
+    if not text.lstrip("-").isdigit():
+      bot.reply_to(message, "❌ يرجى إرسال آيدي رقمي صحيح (أرقام فقط):")
+      return
+    new_admin_id = int(text)
+    if new_admin_id <= 0:
+      bot.reply_to(message, "❌ يرجى إرسال آيدي مستخدم صحيح:")
+      return
+    with db_lock:
+      cursor.execute("SELECT 1 FROM admins WHERE user_id=?", (new_admin_id,))
+      already_admin = cursor.fetchone() is not None
+      if not already_admin:
+        cursor.execute(
+            "INSERT OR IGNORE INTO admins (user_id, role) VALUES (?, ?)",
+            (new_admin_id, "moderator"),
+        )
+        db.commit()
+    states.pop(uid, None)
+    if already_admin:
+      bot.reply_to(message, f"ℹ️ المستخدم ({new_admin_id}) أدمن بالفعل.")
+    else:
+      bot.reply_to(
+          message, f"✅ تمت إضافة المستخدم ({new_admin_id}) كأدمن بنجاح!"
+      )
+      try:
+        bot.send_message(
+            new_admin_id,
+            "👮‍♂️ مبروك! تمت ترقيتك لتصبح أدمن في البوت، يمكنك الآن فتح لوحة"
+            " التحكم عبر /admin.",
+        )
+      except Exception:
+        pass
+    return
 
   if state == "admin_add_force_channel":
     if not is_admin(uid):
@@ -2085,6 +3283,8 @@ def handle_text(message):
     return
 
   if check_force_sub_message(message):
+    return
+  if check_phone_verify_message(message):
     return
 
   if state and state.startswith("admin_edit_wheel_prize_"):
