@@ -23,8 +23,8 @@ WEBAPP_URL = (
     or ""
 ).strip()
 
-WITHDRAW_CHANNEL = "@dhhdhdhshhshc"
-BALANCE_CHANNEL = "@dhbsbsbsjsjj"
+WITHDRAW_CHANNEL = "@sghzhejhdh"
+BALANCE_CHANNEL = "@dggdfdjgf"
 SUPPORT_GROUP_ID = int(os.getenv("SUPPORT_GROUP_ID", "-1005741417341"))
 
 DEFAULT_WELCOME_MSG = (
