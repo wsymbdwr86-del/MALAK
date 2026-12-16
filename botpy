@@ -22,6 +22,10 @@ WEBAPP_URL = (
     os.getenv("WEBAPP_URL", "https://0h71xrpuwv.apps.bot-hosting.cloud/wheel")
     or ""
 ).strip()
+BASE_WEB_URL = (
+    os.getenv("BASE_WEB_URL")
+    or (WEBAPP_URL.split("/wheel")[0] if "/wheel" in WEBAPP_URL else WEBAPP_URL)
+).rstrip("/")
 
 WITHDRAW_CHANNEL = "@sghzhejhdh"
 BALANCE_CHANNEL = "@dggdfdjgf"
@@ -89,7 +93,6 @@ DEFAULT_BUTTON_CONFIGS = {
     },
 }
 
-# مفاتيح الدول المعروفة (الأطول أولاً لضمان مطابقة دقيقة)
 COUNTRY_CODES = {
     "+972": "فلسطين / إسرائيل",
     "+971": "الإمارات",
@@ -196,6 +199,14 @@ with db_lock:
     cursor.execute(
         "ALTER TABLE users ADD COLUMN phone_verified INTEGER DEFAULT 0"
     )
+
+  cursor.execute("""
+    CREATE TABLE IF NOT EXISTS device_verifications (
+        user_id INTEGER PRIMARY KEY,
+        device_id TEXT UNIQUE,
+        verified_at TEXT
+    )
+    """)
 
   cursor.execute("""
     CREATE TABLE IF NOT EXISTS admins (
@@ -338,6 +349,10 @@ with db_lock:
   cursor.execute(
       "INSERT OR IGNORE INTO settings (name, value) VALUES (?, ?)",
       ("maintenance_mode", "0"),
+  )
+  cursor.execute(
+      "INSERT OR IGNORE INTO settings (name, value) VALUES (?, ?)",
+      ("device_check_enabled", "1"),
   )
   cursor.execute(
       "INSERT OR IGNORE INTO settings (name, value) VALUES (?, ?)",
@@ -484,6 +499,79 @@ def save_setting(name, value):
         (name, str(value)),
     )
     db.commit()
+
+
+def is_device_check_enabled():
+  return get_setting("device_check_enabled") == "1"
+
+
+def is_user_device_verified(uid):
+  if is_admin(uid):
+    return True
+  with db_lock:
+    cursor.execute(
+        "SELECT 1 FROM device_verifications WHERE user_id=?", (uid,)
+    )
+    return cursor.fetchone() is not None
+
+
+def build_device_check_url(uid, username=""):
+  u_clean = username or ""
+  return f"{BASE_WEB_URL}/device-check?user_id={uid}&username={u_clean}"
+
+
+def prompt_device_verification(chat_id, uid, username=""):
+  url = build_device_check_url(uid, username)
+  kb = types.InlineKeyboardMarkup(row_width=1)
+  kb.add(
+      types.InlineKeyboardButton(
+          "🔒 تحقق من جهازك الآن", web_app=types.WebAppInfo(url=url)
+      )
+  )
+  bot.send_message(
+      chat_id,
+      "🔒 للسماح باستخدام البوت من حساب واحد فقط لكل جهاز، اضغط على زر التحقق"
+      " أدناه 👇",
+      reply_markup=kb,
+  )
+
+
+def check_device_verify_message(message):
+  if not is_device_check_enabled():
+    return False
+  uid = message.from_user.id
+  uname = message.from_user.username or ""
+  if is_admin(uid):
+    return False
+  if check_ban_message(message):
+    return True
+  ensure_user_exists(uid, uname)
+  if not is_user_device_verified(uid):
+    prompt_device_verification(message.chat.id, uid, uname)
+    return True
+  return False
+
+
+def check_device_verify_callback(call):
+  if not is_device_check_enabled():
+    return False
+  uid = call.from_user.id
+  uname = call.from_user.username or ""
+  if is_admin(uid):
+    return False
+  if check_ban_callback(call):
+    return True
+  ensure_user_exists(uid, uname)
+  if not is_user_device_verified(uid):
+    bot.answer_callback_query(
+        call.id, "🔒 يرجى التحقق من جهازك أولاً.", show_alert=True
+    )
+    chat_id = (
+        call.message.chat.id if (call.message and call.message.chat) else uid
+    )
+    prompt_device_verification(chat_id, uid, uname)
+    return True
+  return False
 
 
 def is_alert_enabled(alert_key):
@@ -1256,9 +1344,117 @@ def check_ban_callback(call):
 
 
 # ==================================================
-# تطبيق الويب لعجلة الحظ (Flask Web App)
+# تطبيق الويب لعجلة الحظ والتحقق من الجهاز (Flask)
 # ==================================================
 app = Flask(__name__)
+
+DEVICE_CHECK_HTML = """
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>🔒 التحقق من الجهاز</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="https://openfpcdn.io/fingerprintjs/v4/iife.min.js"></script>
+  <style>
+    body {
+      margin: 0;
+      font-family: Tahoma, Arial, sans-serif;
+      background: radial-gradient(circle at top, #1e1b4b 0%, #0f172a 60%, #020617 100%);
+      color: #f8fafc;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      padding: 20px;
+      text-align: center;
+    }
+    .card {
+      background: rgba(30, 41, 59, 0.92);
+      border: 1px solid rgba(250, 204, 21, 0.35);
+      border-radius: 16px;
+      padding: 28px 22px;
+      max-width: 360px;
+      width: 100%;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    }
+    h3 {
+      margin: 0 0 12px;
+      color: #facc15;
+    }
+    #status {
+      font-size: 16px;
+      line-height: 1.6;
+      color: #e2e8f0;
+      margin: 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h3>🔒 التحقق من الجهاز</h3>
+    <p id="status">⏳ جاري فحص بصمة الجهاز...</p>
+  </div>
+
+  <script>
+    const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+    }
+
+    async function verifyCurrentDevice() {
+      const statusEl = document.getElementById("status");
+      const params = new URLSearchParams(window.location.search);
+      const tgUser = tg && tg.initDataUnsafe && tg.initDataUnsafe.user ? tg.initDataUnsafe.user : null;
+      const userId = (tgUser && tgUser.id) || params.get("user_id");
+      const username = (tgUser && tgUser.username) || params.get("username") || "";
+
+      if (!userId) {
+        statusEl.style.color = "#f87171";
+        statusEl.textContent = "⚠️ يرجى فتح التحقق من داخل زر البوت في تيليجرام.";
+        return;
+      }
+
+      try {
+        const fp = await FingerprintJS.load();
+        const result = await fp.get();
+        const deviceId = result.visitorId;
+
+        const resp = await fetch("/api/device/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            user_id: userId,
+            username: username,
+            device_id: deviceId
+          })
+        });
+        const data = await resp.json();
+
+        if (!resp.ok || !data.ok) {
+          statusEl.style.color = "#f87171";
+          statusEl.textContent = data.error || "❌ تعذر التحقق من الجهاز.";
+          return;
+        }
+
+        statusEl.style.color = "#4ade80";
+        statusEl.textContent = data.message || "✅ تم التحقق من جهازك بنجاح!";
+        if (tg) {
+          setTimeout(() => tg.close(), 1400);
+        }
+      } catch (err) {
+        statusEl.style.color = "#f87171";
+        statusEl.textContent = "❌ حدث خطأ أثناء الاتصال بالسيرفر.";
+      }
+    }
+
+    verifyCurrentDevice();
+  </script>
+</body>
+</html>
+"""
 
 WHEEL_HTML = """
 <!DOCTYPE html>
@@ -1484,6 +1680,89 @@ WHEEL_HTML = """
 """
 
 
+@app.route("/device-check")
+def device_check_page():
+  return render_template_string(DEVICE_CHECK_HTML)
+
+
+@app.route("/api/device/verify", methods=["POST"])
+def api_device_verify():
+  if is_maintenance_enabled():
+    return jsonify({"ok": False, "error": "🛠️ البوت حالياً في وضع الصيانة."}), 503
+
+  payload = request.get_json(silent=True) or {}
+  try:
+    uid = int(payload.get("user_id"))
+  except (TypeError, ValueError):
+    return (
+        jsonify({"ok": False, "error": "❌ بيانات المستخدم غير صالحة."}),
+        400,
+    )
+
+  username = str(payload.get("username") or "").strip()
+  device_id = str(payload.get("device_id") or "").strip()
+
+  user = ensure_user_exists(uid, username)
+  if not user:
+    return (
+        jsonify({"ok": False, "error": "❌ تعذر الوصول إلى حساب المستخدم."}),
+        404,
+    )
+  if user[5] == 1:
+    return jsonify({"ok": False, "error": "🚫 الحساب محظور."}), 403
+
+  if not is_device_check_enabled() or is_admin(uid):
+    return jsonify({
+        "ok": True,
+        "message": "✅ تم السماح بالدخول (التحقق من الجهاز متوقف حالياً).",
+    })
+
+  if not device_id:
+    return (
+        jsonify({"ok": False, "error": "❌ تعذر استخراج بصمة الجهاز."}),
+        400,
+    )
+
+  with db_lock:
+    cursor.execute(
+        "SELECT device_id FROM device_verifications WHERE user_id=?", (uid,)
+    )
+    existing_user_dev = cursor.fetchone()
+    if existing_user_dev:
+      return jsonify({
+          "ok": True,
+          "message": "✅ حسابك وجهازك موثقان مسبقاً! عد إلى البوت.",
+      })
+
+    cursor.execute(
+        "SELECT user_id FROM device_verifications WHERE device_id=?",
+        (device_id,),
+    )
+    existing_dev_user = cursor.fetchone()
+    if existing_dev_user and existing_dev_user[0] != uid:
+      return (
+          jsonify({
+              "ok": False,
+              "error": (
+                  "❌ هذا الجهاز مرتبط بحساب آخر ولا يُسمح بتعدد الحسابات."
+              ),
+          }),
+          403,
+      )
+
+    cursor.execute(
+        "INSERT OR IGNORE INTO device_verifications (user_id, device_id,"
+        " verified_at) VALUES (?, ?, ?)",
+        (uid, device_id, datetime.now().isoformat()),
+    )
+    db.commit()
+
+  return jsonify({
+      "ok": True,
+      "message": "✅ تم التحقق من جهازك بنجاح! يمكنك استخدام البوت الآن.",
+  })
+
+
 @app.route("/wheel")
 def wheel_page():
   with db_lock:
@@ -1523,6 +1802,14 @@ def api_wheel_spin():
     )
   if user[5] == 1:
     return jsonify({"ok": False, "error": "🚫 الحساب محظور."}), 403
+  if is_device_check_enabled() and not is_user_device_verified(uid):
+    return (
+        jsonify({
+            "ok": False,
+            "error": "🔒 يرجى التحقق من جهازك في البوت أولاً.",
+        }),
+        403,
+    )
   if is_phone_verify_enabled() and not is_user_phone_verified(uid):
     return (
         jsonify({
@@ -1651,6 +1938,11 @@ def admin_menu_markup():
       if is_maintenance_enabled()
       else "🛠️ وضع الصيانة: متوقف 🛑"
   )
+  device_label = (
+      "🔒 تحقق الجهاز: مفعّل ✅"
+      if is_device_check_enabled()
+      else "🔒 تحقق الجهاز: متوقف 🛑"
+  )
   phone_label = (
       "📱 تحقق الهاتف: مفعّل ✅"
       if is_phone_verify_enabled()
@@ -1704,70 +1996,73 @@ def admin_menu_markup():
   )
   kb.add(
       types.InlineKeyboardButton(
+          device_label, callback_data="adm_toggle_device_check"
+      ),
+      types.InlineKeyboardButton(
           "👋 تخصيص الرسالة الترحيبية", callback_data="adm_edit_welcome"
       ),
+  )
+  kb.add(
       types.InlineKeyboardButton(
           "👮‍♂️ إضافة أدمن", callback_data="adm_add_admin"
       ),
-  )
-  kb.add(
       types.InlineKeyboardButton(
           "🗑️ حذف أدمن", callback_data="adm_del_admin"
       ),
+  )
+  kb.add(
       types.InlineKeyboardButton(
           "🎨 تعديل الأزرار", callback_data="adm_edit_buttons"
       ),
+      types.InlineKeyboardButton(phone_label, callback_data="adm_phone_verify"),
   )
   kb.add(
-      types.InlineKeyboardButton(phone_label, callback_data="adm_phone_verify"),
       types.InlineKeyboardButton(
           "➕ إضافة قناة اشتراك", callback_data="adm_add_chan"
       ),
-  )
-  kb.add(
       types.InlineKeyboardButton(
           "🗑️ حذف قناة اشتراك", callback_data="adm_del_chan"
       ),
+  )
+  kb.add(
       types.InlineKeyboardButton(
           "💰 إضافة رصيد لمستخدم", callback_data="adm_add_balance"
       ),
-  )
-  kb.add(
       types.InlineKeyboardButton(
           "💸 خصم رصيد من مستخدم", callback_data="adm_sub_balance"
       ),
+  )
+  kb.add(
       types.InlineKeyboardButton(
           "👥 البحث وإدارة المستخدمين", callback_data="adm_manage_users"
       ),
-  )
-  kb.add(
       types.InlineKeyboardButton(
           entry_alert_label, callback_data="adm_alert_entry"
       ),
+  )
+  kb.add(
       types.InlineKeyboardButton(
           verify_alert_label, callback_data="adm_alert_verify"
       ),
-  )
-  kb.add(
       types.InlineKeyboardButton(
           ban_alert_label, callback_data="adm_alert_ban"
       ),
+  )
+  kb.add(
       types.InlineKeyboardButton(
           "📢 إرسال وإدارة الإعلانات", callback_data="adm_broadcast"
       ),
-  )
-  kb.add(
       types.InlineKeyboardButton(
           "📋 إدارة أكواد الهدايا", callback_data="adm_manage_gifts"
       ),
-      types.InlineKeyboardButton(
-          "🎟️ إنشاء كود هدية", callback_data="adm_create_gift"
-      ),
   )
   kb.add(
       types.InlineKeyboardButton(
+          "🎟️ إنشاء كود هدية", callback_data="adm_create_gift"
+      ),
+      types.InlineKeyboardButton(
           "🗑️ حذف الاكواد القديمة", callback_data="adm_del_old_gifts"
-      )
+      ),
   )
   kb.add(
       types.InlineKeyboardButton(
@@ -1958,6 +2253,7 @@ def start(message):
   if check_maintenance_message(message):
     return
   uid = message.from_user.id
+  uname = message.from_user.username or ""
   if check_ban_message(message):
     return
   inviter = None
@@ -1970,12 +2266,14 @@ def start(message):
   register_user(message, inviter)
   if check_force_sub_message(message):
     return
+  if check_device_verify_message(message):
+    return
   if check_phone_verify_message(message):
     return
   bot.send_message(
       uid,
       get_welcome_message(),
-      reply_markup=main_menu_markup(uid, message.from_user.username or ""),
+      reply_markup=main_menu_markup(uid, uname),
   )
 
 
@@ -2060,6 +2358,8 @@ def handle_contact(message):
   )
   if check_force_sub_message(message):
     return
+  if check_device_verify_message(message):
+    return
   bot.send_message(
       uid,
       get_welcome_message(),
@@ -2131,6 +2431,8 @@ def handle_callbacks(call):
     return
   if check_force_sub_callback(call):
     return
+  if check_device_verify_callback(call):
+    return
   if check_phone_verify_callback(call):
     return
 
@@ -2143,6 +2445,29 @@ def handle_callbacks(call):
     return
 
   data = call.data or ""
+
+  if data == "adm_toggle_device_check":
+    if not is_admin(uid):
+      bot.answer_callback_query(call.id, "⛔ للمشرفين فقط", show_alert=True)
+      return
+    new_val = "0" if is_device_check_enabled() else "1"
+    save_setting("device_check_enabled", new_val)
+    status_msg = (
+        "🔒 تم تشغيل خاصية التحقق من الجهاز بنجاح ✅"
+        if new_val == "1"
+        else "🛑 تم إيقاف خاصية التحقق من الجهاز بنجاح"
+    )
+    bot.answer_callback_query(call.id, status_msg, show_alert=True)
+    if call.message and call.message.chat:
+      try:
+        bot.edit_message_reply_markup(
+            call.message.chat.id,
+            call.message.message_id,
+            reply_markup=admin_menu_markup(),
+        )
+      except Exception:
+        pass
+    return
 
   if data in ("adm_alert_entry", "adm_alert_verify", "adm_alert_ban"):
     if not is_admin(uid):
@@ -2594,13 +2919,18 @@ def handle_callbacks(call):
     return
 
   if data == "check_sub":
-    missing = get_unsubscribed_channels(uid, call.from_user.username or "")
+    uname = call.from_user.username or ""
+    missing = get_unsubscribed_channels(uid, uname)
     if missing:
       bot.answer_callback_query(
           call.id, "❌ لم تشترك في جميع القنوات بعد.", show_alert=True
       )
       return
-    ensure_user_exists(uid, call.from_user.username or "")
+    ensure_user_exists(uid, uname)
+    if is_device_check_enabled() and not is_user_device_verified(uid):
+      bot.answer_callback_query(call.id, "✅ تم التحقق من الاشتراك!")
+      prompt_device_verification(chat_id, uid, uname)
+      return
     if is_phone_verify_enabled() and not is_user_phone_verified(uid):
       bot.answer_callback_query(call.id, "✅ تم التحقق من الاشتراك!")
       prompt_phone_verification(chat_id)
@@ -2609,7 +2939,7 @@ def handle_callbacks(call):
     bot.send_message(
         chat_id,
         get_welcome_message(),
-        reply_markup=main_menu_markup(uid, call.from_user.username or ""),
+        reply_markup=main_menu_markup(uid, uname),
     )
     return
 
@@ -3562,6 +3892,8 @@ def handle_text(message):
     return
 
   if check_force_sub_message(message):
+    return
+  if check_device_verify_message(message):
     return
   if check_phone_verify_message(message):
     return
