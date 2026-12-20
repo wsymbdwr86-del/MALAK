@@ -150,6 +150,5 @@ def start_health_server():
 
 
 if __name__ == "__main__":
-    start_health_server()
-    print("Bot is running...")
-    bot.infinity_polling(skip_pending=True)
+    bot.reply_to(message, "نسخة v3 شغالة ✅ ابعت صورة.")
+
