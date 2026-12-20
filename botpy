@@ -10,33 +10,27 @@ BOT_TOKEN = "9187839529:AAHxbGdF22vNipF5ejcCajDgk2SmCUHb2DI"
 
 bot = telebot.TeleBot(BOT_TOKEN)
 
-MAX_STICKER_BYTES = 512 * 1024  # 512 KB
-TARGET_BYTES = 480 * 1024       # حد أمان تحت 512 KB
+MAX_BYTES = 512 * 1024  # 512 KB
 
 
-def _encode_png(im: Image.Image) -> bytes:
+def _save_png_bytes(im: Image.Image) -> bytes:
     buf = io.BytesIO()
     im.save(buf, format="PNG", optimize=True, compress_level=9)
     return buf.getvalue()
 
 
-def _quantize_preserve_alpha(im: Image.Image, colors: int) -> Image.Image:
-    """تقليل ألوان PNG مع الحفاظ على الشفافية بأقل حجم ممكن."""
-    if im.mode != "RGBA":
-        return im.convert("P", palette=Image.Palette.ADAPTIVE, colors=colors)
-
-    alpha = im.getchannel("A")
-    mask = alpha.point(lambda a: 0 if a < 128 else 255)
-
+def _make_paletted_png(im: Image.Image, colors: int) -> bytes:
+    """ضغط PNG حقيقي مع الحفاظ على الشفافية قدر الإمكان."""
+    if im.mode == "RGBA":
+        # تقليل ألوان RGBA مباشرة بدون خطوة تحويل إضافية تزيد الحجم
+        q = im.quantize(colors=colors, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.FLOYDSTEINBERG)
+        return _save_png_bytes(q)
     rgb = im.convert("RGB")
-    pal = rgb.quantize(colors=colors, method=Image.Quantize.FASTOCTREE)
-    pal_rgba = pal.convert("RGBA")
-    pal_rgba.putalpha(mask)
-
-    return pal_rgba.convert("P", palette=Image.Palette.ADAPTIVE, colors=colors)
+    q = rgb.quantize(colors=colors, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.FLOYDSTEINBERG)
+    return _save_png_bytes(q)
 
 
-def bytes_to_png(data: bytes, max_size: int = 512) -> io.BytesIO:
+def bytes_to_png(data: bytes, max_size: int = 512) -> tuple[io.BytesIO, str]:
     with Image.open(io.BytesIO(data)) as img:
         if img.mode in ("RGBA", "LA", "PA"):
             base = img.convert("RGBA")
@@ -45,48 +39,55 @@ def bytes_to_png(data: bytes, max_size: int = 512) -> io.BytesIO:
         else:
             base = img.convert("RGB")
 
-        # 1) تصغير أولي للأبعاد
         work = base.copy()
         work.thumbnail((max_size, max_size), Image.Resampling.LANCZOS)
-        raw = _encode_png(work)
 
-        # 2) تقليل الألوان تدريجياً
-        if len(raw) > TARGET_BYTES:
+        # محاولة 1: PNG مباشر
+        raw = _save_png_bytes(work)
+        mode_used = f"PNG {work.size[0]}x{work.size[1]}"
+
+        # محاولة 2: تقليل الألوان تدريجياً
+        if len(raw) > MAX_BYTES:
             for colors in (256, 128, 64, 32, 16):
-                q = _quantize_preserve_alpha(work, colors)
-                raw = _encode_png(q)
-                if len(raw) <= TARGET_BYTES:
+                candidate = _make_paletted_png(work, colors)
+                raw = candidate
+                mode_used = f"P{colors} {work.size[0]}x{work.size[1]}"
+                if len(raw) <= MAX_BYTES:
                     break
 
-        # 3) تصغير إضافي إذا بقي فوق 512KB
+        # محاولة 3: تصغير الأبعاد تدريجياً حتى ينزل تحت 512KB إجبارياً
         scale = 0.85
-        while len(raw) > MAX_STICKER_BYTES:
+        while len(raw) > MAX_BYTES:
             w, h = work.size
-            nw, nh = max(64, int(w * scale)), max(64, int(h * scale))
+            nw, nh = max(32, int(w * scale)), max(32, int(h * scale))
             if (nw, nh) == (w, h):
                 break
             work = base.resize((nw, nh), Image.Resampling.LANCZOS)
-            raw = _encode_png(work)
 
-            if len(raw) > TARGET_BYTES:
-                for colors in (128, 64, 32, 16):
-                    q = _quantize_preserve_alpha(work, colors)
-                    raw = _encode_png(q)
-                    if len(raw) <= TARGET_BYTES:
-                        break
+            raw = _save_png_bytes(work)
+            mode_used = f"PNG {nw}x{nh}"
+            if len(raw) <= MAX_BYTES:
+                break
+
+            for colors in (128, 64, 32, 16, 8):
+                candidate = _make_paletted_png(work, colors)
+                raw = candidate
+                mode_used = f"P{colors} {nw}x{nh}"
+                if len(raw) <= MAX_BYTES:
+                    break
             scale *= 0.85
 
         out = io.BytesIO(raw)
         out.name = "converted.png"
         out.seek(0)
-        return out
+        return out, mode_used
 
 
 @bot.message_handler(commands=["start"])
 def start_cmd(message):
     bot.reply_to(
         message,
-        "أهلاً! ابعتلي أي صورة (كصورة أو كملف) ورح رجّعلك إياها بصيغة PNG جاهزة (تحت 512KB).",
+        "أهلاً! ابعتلي أي صورة ورح رجّعلك إياها PNG تحت 512KB.",
     )
 
 
@@ -95,14 +96,14 @@ def handle_photo(message):
     try:
         file_info = bot.get_file(message.photo[-1].file_id)
         file_bytes = bot.download_file(file_info.file_path)
-        png_file = bytes_to_png(file_bytes)
+        png_file, info = bytes_to_png(file_bytes)
         size_kb = len(png_file.getvalue()) / 1024
 
         bot.send_document(
             message.chat.id,
             png_file,
             visible_file_name="image.png",
-            caption=f"تم التحويل إلى PNG ✅ ({size_kb:.1f} KB)",
+            caption=f"تم التحويل ✅ ({size_kb:.1f} KB | {info})",
         )
     except Exception as e:
         bot.reply_to(message, f"صار خطأ أثناء التحويل: {e}")
@@ -118,7 +119,7 @@ def handle_document(message):
     try:
         file_info = bot.get_file(message.document.file_id)
         file_bytes = bot.download_file(file_info.file_path)
-        png_file = bytes_to_png(file_bytes)
+        png_file, info = bytes_to_png(file_bytes)
         size_kb = len(png_file.getvalue()) / 1024
 
         base_name = (message.document.file_name or "image").rsplit(".", 1)[0]
@@ -126,7 +127,7 @@ def handle_document(message):
             message.chat.id,
             png_file,
             visible_file_name=f"{base_name}.png",
-            caption=f"تم التحويل إلى PNG ✅ ({size_kb:.1f} KB)",
+            caption=f"تم التحويل ✅ ({size_kb:.1f} KB | {info})",
         )
     except Exception as e:
         bot.reply_to(message, f"صار خطأ أثناء التحويل: {e}")
